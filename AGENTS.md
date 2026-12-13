@@ -25,17 +25,17 @@ This file provides guidance to coding agents working with code in this repositor
 
 ## Architecture
 
-Serverless REST API returning random Bible verses in BSB (English, CC0 Public Domain) and Greek (Neophytos Vamvas, Public Domain) translations.
+Serverless REST API returning random Bible verses in English (BSB, WEB, ASV, FBV) and Greek (Neophytos Vamvas) translations, with optional `?versions=` query filtering.
 
 **Request flow:** API Gateway v2 → Lambda (Spring Cloud Function adapter) → `RandomBibleVerseHandler` → pre-indexed in-memory verse data
 
 **Key design decisions:**
-- Bible XML files (BSB + Greek) live in `src/main/resources/bible/`, are bundled into the Lambda JAR, stream-parsed with StAX once at Lambda init, and pre-indexed into a flat immutable `List<IndexedVerse>` for O(1) random access with zero runtime S3 calls.
+- Bible XML files (`bsb`, `web`, `asv`, `fbv`, `greek`) live in `src/main/resources/bible/`, are bundled into the Lambda JAR, stream-parsed with StAX once at Lambda init, and pre-indexed into a flat immutable `List<IndexedVerse>` for O(1) random access with zero runtime S3 calls.
 - SnapStart is enabled on both Lambdas with a published version + `live` alias. The API Gateway routes explicit `GET /` and `GET /about` paths to the aliases, not `$LATEST`.
 - Two Lambdas share the shaded JAR. Each sets `SPRING_CLOUD_FUNCTION_DEFINITION` to one function: `randomBibleVerseHandler` (`GET /`) and `aboutHandler` (`GET /about`). The about function does not load the Bible XML.
 - The Java app must be built (`mvn clean verify`) before `cdk deploy` since CDK references the JAR directly.
 
-**Data files:** `src/main/resources/bible/{bsb,greek}/bible.xml` — synced weekly from eBible.org (BSB USFX) and Beblia (Greek Vamvas) via `scripts/sync_bible_xml.py` and `.github/workflows/sync-bible-xml.yml`.
+**Data files:** `src/main/resources/bible/{bsb,web,asv,fbv,greek}/bible.xml` — synced weekly from eBible.org (USFX) and Beblia (Greek Vamvas) via `scripts/sync_bible_xml.py` and `.github/workflows/sync-bible-xml.yml`.
 
 ## CI/CD
 

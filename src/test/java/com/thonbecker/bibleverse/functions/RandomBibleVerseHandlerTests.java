@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.thonbecker.bibleverse.functions.RandomBibleVerseHandler.IndexedVerse;
 import com.thonbecker.bibleverse.model.RandomBibleVerseResponse;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -19,46 +20,85 @@ class RandomBibleVerseHandlerTests {
     }
 
     @Test
-    void indexesEveryBsbVerseWithFullGreekAlignment() {
+    void indexesAllFiveTranslationsWithExpectedCoverage() {
         List<IndexedVerse> verses = handler.indexedVerses();
         assertEquals(31086, verses.size());
 
-        List<String> missingGreek = verses.stream()
-                .filter(verse -> verse.greek() == null)
+        for (String fullCoverageKey : List.of("BSB", "ASV", "FBV", "Greek")) {
+            List<String> missing = verses.stream()
+                    .filter(verse -> !verse.translations().containsKey(fullCoverageKey))
+                    .map(verse -> verse.book() + " " + verse.chapter() + ":" + verse.number())
+                    .toList();
+            assertEquals(List.of(), missing, "Missing verses in " + fullCoverageKey);
+        }
+
+        List<String> missingWeb = verses.stream()
+                .filter(verse -> !verse.translations().containsKey("WEB"))
                 .map(verse -> verse.book() + " " + verse.chapter() + ":" + verse.number())
                 .toList();
-        assertEquals(List.of(), missingGreek);
+        assertEquals(List.of("Romans 16:25", "Romans 16:26", "Romans 16:27"), missingWeb);
 
         for (IndexedVerse verse : verses) {
-            assertFalse(verse.bsb().isBlank(), verse.book() + " " + verse.chapter() + ":" + verse.number());
-            assertFalse(verse.greek().isBlank(), verse.book() + " " + verse.chapter() + ":" + verse.number());
+            verse.translations()
+                    .forEach((version, text) -> assertFalse(
+                            text.isBlank(),
+                            version + " blank at " + verse.book() + " " + verse.chapter() + ":" + verse.number()));
         }
     }
 
     @Test
-    void omitsGreekWhenTheTranslationHasNoMatchingVerse() {
-        IndexedVerse gap = new IndexedVerse("3 John", "1", "15", "Peace to you.", null);
-
-        RandomBibleVerseResponse response = handler.toResponse(gap);
-
-        assertEquals("3 John", response.book());
-        assertEquals("1", response.chapter());
-        assertEquals("15", response.verse());
-        assertEquals(List.of("BSB"), List.copyOf(response.text().keySet()));
-        assertEquals("Peace to you.", response.text().get("BSB"));
-    }
-
-    @Test
-    void randomVerseMatchesTheIndex() {
-        RandomBibleVerseResponse response = handler.get();
+    void returnsAllTranslationsByDefault() {
+        RandomBibleVerseResponse response = handler.apply(Map.of());
 
         assertTrue(handler.indexedVerses().stream()
                 .anyMatch(verse -> verse.book().equals(response.book())
                         && verse.chapter().equals(response.chapter())
-                        && verse.number().equals(response.verse())
-                        && verse.bsb().equals(response.text().get("BSB"))));
-        assertEquals(List.of("BSB", "Greek"), List.copyOf(response.text().keySet()));
+                        && verse.number().equals(response.verse())));
+        assertTrue(response.text().containsKey("BSB"));
+        assertTrue(response.text().containsKey("ASV"));
+        assertTrue(response.text().containsKey("FBV"));
+        assertTrue(response.text().containsKey("Greek"));
         assertFalse(response.text().get("BSB").isBlank());
-        assertFalse(response.text().get("Greek").isBlank());
+    }
+
+    @Test
+    void filtersTranslationsFromQueryStringParameters() {
+        Map<String, Object> event = Map.of("queryStringParameters", Map.of("versions", "web,asv,fbv,greek"));
+
+        RandomBibleVerseResponse response = handler.apply(event);
+
+        assertTrue(response.text().containsKey("ASV"));
+        assertTrue(response.text().containsKey("FBV"));
+        assertTrue(response.text().containsKey("Greek"));
+        assertFalse(response.text().containsKey("BSB"));
+    }
+
+    @Test
+    void supportsSingleVersionAndRawQueryStringFallback() {
+        Map<String, Object> singleEvent = Map.of("queryStringParameters", Map.of("version", "Greek"));
+        RandomBibleVerseResponse single = handler.apply(singleEvent);
+        assertEquals(List.of("Greek"), List.copyOf(single.text().keySet()));
+
+        Map<String, Object> rawEvent = Map.of("rawQueryString", "versions=BSB%2CFBV");
+        RandomBibleVerseResponse raw = handler.apply(rawEvent);
+        assertEquals(List.of("BSB", "FBV"), List.copyOf(raw.text().keySet()));
+    }
+
+    @Test
+    void fallsBackToAllVersionsWhenUnknownRequested() {
+        assertEquals(
+                RandomBibleVerseHandler.availableVersions(),
+                RandomBibleVerseHandler.parseRequestedVersions(
+                        Map.of("queryStringParameters", Map.of("versions", "UNKNOWN"))));
+        assertEquals(RandomBibleVerseHandler.availableVersions(), RandomBibleVerseHandler.parseRequestedVersions(null));
+    }
+
+    @Test
+    void omitsMissingTranslationFromResponse() {
+        IndexedVerse partial = new IndexedVerse("Romans", "16", "25", Map.of("BSB", "BSB text", "Greek", "Greek text"));
+
+        RandomBibleVerseResponse response = handler.toResponse(partial, List.of("BSB", "WEB", "Greek"));
+
+        assertEquals(List.of("BSB", "Greek"), List.copyOf(response.text().keySet()));
     }
 }

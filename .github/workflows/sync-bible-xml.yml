@@ -66,6 +66,9 @@ jobs:
           body: |
             Automated weekly sync of Bible XML files:
             - **BSB (English)**: [eBible.org `engbsb_usfx.zip`](https://ebible.org/Scriptures/engbsb_usfx.zip) (CC0 Public Domain)
+            - **WEB (English)**: [eBible.org `engwebu_usfx.zip`](https://ebible.org/Scriptures/engwebu_usfx.zip) (Public Domain)
+            - **ASV (English)**: [eBible.org `eng-asv_usfx.zip`](https://ebible.org/Scriptures/eng-asv_usfx.zip) (Public Domain)
+            - **FBV (English)**: [eBible.org `engfbv_usfx.zip`](https://ebible.org/Scriptures/engfbv_usfx.zip) (CC BY-SA 4.0)
             - **Greek (Vamvas)**: [Beblia/Holy-Bible-XML-Format `GreekBible.xml`](https://github.com/Beblia/Holy-Bible-XML-Format/blob/master/GreekBible.xml) (Public Domain)
 
             Verified parsing and verse integrity with `mvn test`. Merging to `main` deploys the updated Bible data automatically.

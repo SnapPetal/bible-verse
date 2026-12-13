@@ -3,6 +3,9 @@
 
 Sources:
   - English (BSB): Berean Standard Bible USFX from eBible.org (CC0 Public Domain)
+  - English (WEB): World English Bible Updated USFX from eBible.org (Public Domain)
+  - English (ASV): American Standard Version 1901 USFX from eBible.org (Public Domain)
+  - English (FBV): Free Bible Version USFX from eBible.org (CC BY-SA 4.0)
   - Greek (Vamvas): Neophytos Vamvas 1770 from Beblia/Holy-Bible-XML-Format (Public Domain)
 """
 
@@ -16,7 +19,32 @@ import xml.sax.handler
 from xml.sax.saxutils import escape
 import zipfile
 
-BSB_USFX_URL = "https://ebible.org/Scriptures/engbsb_usfx.zip"
+USFX_SOURCES = (
+    {
+        "dir": "bsb",
+        "translation": "Berean Standard Bible (BSB)",
+        "status": "Public Domain (CC0)",
+        "url": "https://ebible.org/Scriptures/engbsb_usfx.zip",
+    },
+    {
+        "dir": "web",
+        "translation": "World English Bible Updated (WEB)",
+        "status": "Public Domain",
+        "url": "https://ebible.org/Scriptures/engwebu_usfx.zip",
+    },
+    {
+        "dir": "asv",
+        "translation": "American Standard Version 1901 (ASV)",
+        "status": "Public Domain",
+        "url": "https://ebible.org/Scriptures/eng-asv_usfx.zip",
+    },
+    {
+        "dir": "fbv",
+        "translation": "Free Bible Version (FBV)",
+        "status": "CC BY-SA 4.0",
+        "url": "https://ebible.org/Scriptures/engfbv_usfx.zip",
+    },
+)
 GREEK_XML_URL = "https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/master/GreekBible.xml"
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parents[1] / "src/main/resources/bible"
 
@@ -60,14 +88,17 @@ class _UsfxVerseHandler(xml.sax.ContentHandler):
         elif name == "c" and self._book is not None:
             self._chapter = int(attrs["id"])
         elif name == "v" and self._book is not None and self._chapter is not None:
-            self._verse = int(attrs["id"])
-            self._buf = []
-            self._skip_depth = 0
+            vid = attrs["id"]
+            if vid.isdigit():
+                self._verse = int(vid)
+                self._buf = []
+                self._skip_depth = 0
+            else:
+                self._verse = None
         elif name == "ve" and self._verse is not None:
             text = normalize_verse_text("".join(self._buf))
-            if not text:
-                raise ValueError(f"Empty verse text at book {self._book} {self._chapter}:{self._verse}")
-            self.books.setdefault(self._book, {}).setdefault(self._chapter, []).append((self._verse, text))
+            if text:
+                self.books.setdefault(self._book, {}).setdefault(self._chapter, []).append((self._verse, text))
             self._verse = None
             self._buf = []
         elif self._verse is not None:
@@ -85,7 +116,7 @@ class _UsfxVerseHandler(xml.sax.ContentHandler):
             self._buf.append(content)
 
 
-def convert_usfx_to_bible_xml(usfx_bytes):
+def convert_usfx_to_bible_xml(usfx_bytes, translation="Berean Standard Bible (BSB)", status="Public Domain (CC0)", source=""):
     parser = xml.sax.make_parser()
     parser.setFeature(xml.sax.handler.feature_external_ges, False)
     parser.setFeature(xml.sax.handler.feature_external_pes, False)
@@ -99,9 +130,9 @@ def convert_usfx_to_bible_xml(usfx_bytes):
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         (
-            '<bible translation="Berean Standard Bible (BSB)" '
-            'status="Public Domain (CC0)" '
-            f'source="{BSB_USFX_URL}">'
+            f'<bible translation="{escape(translation)}" '
+            f'status="{escape(status)}" '
+            f'source="{escape(source)}">'
         ),
     ]
     for testament_name, book_range in (("Old", range(1, 40)), ("New", range(40, 67))):
@@ -136,17 +167,23 @@ def download(url):
 
 def sync(output_dir=DEFAULT_OUTPUT_DIR, download_fn=download):
     output_dir = Path(output_dir)
-    bsb_zip = download_fn(BSB_USFX_URL)
-    bsb_xml = convert_usfx_to_bible_xml(extract_usfx_from_zip(bsb_zip))
-    greek_xml = download_fn(GREEK_XML_URL)
+    for src in USFX_SOURCES:
+        usfx_zip = download_fn(src["url"])
+        bible_xml = convert_usfx_to_bible_xml(
+            extract_usfx_from_zip(usfx_zip),
+            translation=src["translation"],
+            status=src["status"],
+            source=src["url"],
+        )
+        out_path = output_dir / src["dir"] / "bible.xml"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(bible_xml)
+        print(f"Wrote {out_path} ({len(bible_xml):,} bytes)")
 
-    bsb_path = output_dir / "bsb/bible.xml"
+    greek_xml = download_fn(GREEK_XML_URL)
     greek_path = output_dir / "greek/bible.xml"
-    bsb_path.parent.mkdir(parents=True, exist_ok=True)
     greek_path.parent.mkdir(parents=True, exist_ok=True)
-    bsb_path.write_bytes(bsb_xml)
     greek_path.write_bytes(greek_xml)
-    print(f"Wrote {bsb_path} ({len(bsb_xml):,} bytes)")
     print(f"Wrote {greek_path} ({len(greek_xml):,} bytes)")
 
 

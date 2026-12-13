@@ -1,15 +1,15 @@
 # BibleVerse API
 
-A RESTful API service that generates random Bible verses using Spring Boot and AWS Lambda. The service provides both BSB (Berean Standard Bible, CC0 Public Domain) and Greek (Neophytos Vamvas, Public Domain) text for each verse.
+A RESTful API service that generates random Bible verses using Spring Boot and AWS Lambda. The service provides multiple English translations (**BSB**, **WEB**, **ASV**, **FBV**) and **Greek** (Neophytos Vamvas) text for each verse.
 
 ## Overview
 
-BibleVerse is a cloud-native application that provides simple API endpoints to fetch random Bible verses. The service is deployed as AWS Lambda functions using Spring Cloud Function, with the public-domain Bible XML files bundled on the classpath and indexed once during SnapStart initialization.
+BibleVerse is a cloud-native application that provides simple API endpoints to fetch random Bible verses. The service is deployed as AWS Lambda functions using Spring Cloud Function, with the open-licensed Bible XML files bundled on the classpath and indexed once during SnapStart initialization.
 
 ## Features
 
 - **Random Bible Verse Generation**: Returns random verses from all 66 books (31,086 verses)
-- **Multiple Text Versions**: Provides both BSB (English) and Greek text with 100% verse alignment
+- **Multiple Text Versions**: Provides `BSB`, `WEB`, `ASV`, `FBV`, and `Greek` text with optional `?versions=` query filtering
 - **RESTful API**: Clean HTTP endpoints with proper JSON responses
 - **Serverless Architecture**: AWS Lambda (ARM64 + SnapStart) with API Gateway v2
 - **Health Monitoring**: Built-in health check endpoint
@@ -42,7 +42,10 @@ https://bibleverse.thonbecker.com
 
 **GET** `/`
 
-Returns a random Bible verse with both BSB and Greek text.
+Returns a random Bible verse across all loaded translations (`BSB`, `WEB`, `ASV`, `FBV`, `Greek`).
+
+Optional query parameter:
+- `versions` (or `version`): comma-separated, case-insensitive list of translations to return, e.g. `GET /?versions=WEB,ASV,FBV,Greek` or `GET /?version=BSB`.
 
 **Response:**
 
@@ -53,6 +56,9 @@ Returns a random Bible verse with both BSB and Greek text.
   "verse": "16",
   "text": {
     "BSB": "For God so loved the world that He gave His one and only Son, that everyone who believes in Him shall not perish but have eternal life.",
+    "WEB": "For God so loved the world, that he gave his only born Son, that whoever believes in him should not perish, but have eternal life.",
+    "ASV": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth on him should not perish, but have eternal life.",
+    "FBV": "For God loved the world, and this is how: he gave his one and only Son, so that everyone who trusts in him shouldn't die, but have eternal life.",
     "Greek": "Οὕτω γὰρ ἠγάπησεν ὁ Θεὸς τὸν κόσμον, ὥστε ἔδωκε τὸν Υἱὸν αὑτοῦ τὸν μονογενῆ, διὰ νὰ μή ἀπολεσθῇ πᾶς ὁ πιστεύων εἰς αὐτόν, ἀλλὰ νὰ ἔχῃ ζωὴν αἰώνιον."
   }
 }
@@ -174,8 +180,11 @@ bible-verse/
 │   │   │   └── RandomBibleVerseResponse.java
 │   │   └── service/             # Function activation condition
 │   │       └── ConditionalOnRandomVerse.java
-│   └── resources/bible/         # Bundled public-domain Bible XML files
+│   └── resources/bible/         # Bundled open-licensed Bible XML files
 │       ├── bsb/bible.xml
+│       ├── web/bible.xml
+│       ├── asv/bible.xml
+│       ├── fbv/bible.xml
 │       └── greek/bible.xml
 ├── scripts/                     # Deploy & Bible XML sync scripts and tests
 ├── .infrastructure/             # AWS CDK code & Node.js tests
@@ -220,12 +229,15 @@ Both handlers return Java records. Spring Cloud Function serializes them to JSON
 
 ## Bible Data Sources
 
-Public-domain Bible XML files live in `src/main/resources/bible/` and are bundled directly into the Lambda JAR. A weekly GitHub Action (`.github/workflows/sync-bible-xml.yml`) runs `scripts/sync_bible_xml.py`, verifies parsing with `mvn test`, and opens a pull request whenever upstream text updates; merging that PR automatically deploys the updated data.
+Open-licensed Bible XML files live in `src/main/resources/bible/` and are bundled directly into the Lambda JAR. A weekly GitHub Action (`.github/workflows/sync-bible-xml.yml`) runs `scripts/sync_bible_xml.py`, verifies parsing with `mvn test`, and opens a pull request whenever upstream text updates; merging that PR automatically deploys the updated data.
 
-|          Translation          |       File        |                                                   Source                                                   |       License       |
-|-------------------------------|-------------------|------------------------------------------------------------------------------------------------------------|---------------------|
-| BSB (Berean Standard Bible)   | `bsb/bible.xml`   | [eBible.org `engbsb_usfx.zip`](https://ebible.org/Scriptures/engbsb_usfx.zip)                              | Public Domain (CC0) |
-| Greek (Neophytos Vamvas 1770) | `greek/bible.xml` | [Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format/blob/master/GreekBible.xml) | Public Domain       |
+|             Translation              |       File        |                                                   Source                                                   |       License       |
+|--------------------------------------|-------------------|------------------------------------------------------------------------------------------------------------|---------------------|
+| BSB (Berean Standard Bible)          | `bsb/bible.xml`   | [eBible.org `engbsb_usfx.zip`](https://ebible.org/Scriptures/engbsb_usfx.zip)                              | Public Domain (CC0) |
+| WEB (World English Bible Updated)    | `web/bible.xml`   | [eBible.org `engwebu_usfx.zip`](https://ebible.org/Scriptures/engwebu_usfx.zip)                            | Public Domain       |
+| ASV (American Standard Version 1901) | `asv/bible.xml`   | [eBible.org `eng-asv_usfx.zip`](https://ebible.org/Scriptures/eng-asv_usfx.zip)                            | Public Domain       |
+| FBV (Free Bible Version)             | `fbv/bible.xml`   | [eBible.org `engfbv_usfx.zip`](https://ebible.org/Scriptures/engfbv_usfx.zip)                              | CC BY-SA 4.0        |
+| Greek (Neophytos Vamvas 1770)        | `greek/bible.xml` | [Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format/blob/master/GreekBible.xml) | Public Domain       |
 
 ## License
 
