@@ -1,73 +1,68 @@
 name: Bible build and deploy
+
 on:
   push:
     branches: [main]
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+      - 'mise.toml'
+      - 'scripts/deploy.py'
+      - '.github/workflows/java-release.yml'
+      - '.github/actions/configure-bible-role/**'
   workflow_dispatch:
-    inputs:
-      application_commit:
-        description: 'Optional exact ancestor application commit for an already-completed phase-one retry'
-        required: false
-        type: string
+
 permissions:
   contents: read
+
 concurrency:
   group: bible-isolated-production
   cancel-in-progress: false
+
 jobs:
   deploy:
     if: github.ref == 'refs/heads/main' && github.repository == 'SnapPetal/bible-verse'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     environment: production
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Select application source without changing deployment code
-        id: application
-        run: python scripts/deployment/select_application.py --prepare
-      - uses: jdx/mise-action@v5
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - name: Install toolchain
+        uses: jdx/mise-action@v5
         with:
           cache: true
-      - name: Test deployment checks offline
-        run: |
-          python -m unittest discover -s scripts/deployment -p 'test_*.py'
-          python -O -m unittest discover -s scripts/deployment -p 'test_*.py'
-      - name: Build and synthesize only the Bible application
-        shell: bash
-        working-directory: ${{ steps.application.outputs.root }}
-        env:
-          APPLICATION_COMMIT: ${{ steps.application.outputs.commit }}
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p .private/cdk-source
-          # Public source only, before AWS authentication: keep useful build/test diagnostics.
-          python scripts/deployment/reproducible_build.py --commit "$APPLICATION_COMMIT"
-          (cd .infrastructure && pnpm install --frozen-lockfile && pnpm build && pnpm test)
-          # Do not print a synthesized template; public-source synthesis errors remain visible.
-          (cd .infrastructure && pnpm exec cdk synth bible-verse-stack --app 'pnpm exec ts-node bin/bibleverse-source-only.ts' --no-lookups --output ../.private/cdk-source --quiet) > .private/source-synth.stdout
-      - name: Configure deployment access for planning
-        uses: ./.github/actions/configure-bible-role
+      - name: Cache Maven repository
+        uses: actions/cache@v6
         with:
-          target-role: deploy
-          session-name: bible-java-${{ github.run_id }}
-      - name: Check live baseline and application-only source changes
-        run: python scripts/deployment/simple_deploy.py plan --template "${{ steps.application.outputs.root }}/.private/cdk-source/bible-verse-stack.template.json" --jar "${{ steps.application.outputs.root }}/target/bibleverse-2.0.0-aws.jar"
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+      - name: Test deploy script
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Build and verify Java application
+        run: mvn --batch-mode --no-transfer-progress clean verify
       - name: Configure publisher access
         uses: ./.github/actions/configure-bible-role
         with:
           target-role: publisher
           session-name: bible-publish-${{ github.run_id }}
-      - name: Publish immutable application JAR
-        run: python scripts/deployment/simple_deploy.py publish --template "${{ steps.application.outputs.root }}/.private/cdk-source/bible-verse-stack.template.json" --jar "${{ steps.application.outputs.root }}/target/bibleverse-2.0.0-aws.jar"
+      - name: Publish application JAR
+        id: publish
+        run: python3 scripts/deploy.py publish --jar target/bibleverse-2.0.0-aws.jar
       - name: Configure deployment access
         uses: ./.github/actions/configure-bible-role
         with:
           target-role: deploy
-          session-name: bible-java-${{ github.run_id }}
-      - name: Deploy app versions, verify readiness, then move live aliases
-        run: python scripts/deployment/simple_deploy.py deploy --template "${{ steps.application.outputs.root }}/.private/cdk-source/bible-verse-stack.template.json" --jar "${{ steps.application.outputs.root }}/target/bibleverse-2.0.0-aws.jar"
+          session-name: bible-deploy-${{ github.run_id }}
+      - name: Deploy Lambda functions
+        run: |
+          python3 scripts/deploy.py deploy \
+            --s3-key "${{ steps.publish.outputs.s3_key }}" \
+            --s3-version-id "${{ steps.publish.outputs.s3_version_id }}" \
+            --code-sha256 "${{ steps.publish.outputs.code_sha256 }}" \
+            --sha256-hex "${{ steps.publish.outputs.sha256_hex }}"

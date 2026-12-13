@@ -38,7 +38,7 @@ Serverless REST API returning random Bible verses in CSB (English) and Greek tra
 
 ## CI/CD
 
-The proposed ordinary application workflow is `.github/workflows/java-release.yml`: main push or no-input manual run, using tools from `mise.toml`, a private immutable JAR upload and app-only CloudFormation changes through dedicated Bible roles. The legacy `deploy.yml` is retired. Do not use `cdk deploy --all` for this scoped path. The GitHub deploy role `GitHubActionsBibleVerseProdDeploy` now lives in home-web's github-deploy-access app (CloudFormation stack `bible-verse-entry-stack`); this repo must not recreate it. This local proposal is not authorization to publish, activate or release.
+Application deployments run via `.github/workflows/java-release.yml` on pushes to `main` (touching Java/deploy files) or manual `workflow_dispatch`, serialized one at a time (`concurrency.cancel-in-progress: false`). It builds the JAR with `mvn clean verify`, uploads it to S3 with `scripts/deploy.py publish`, and updates both Lambda functions, published versions, and `live` aliases in one CloudFormation change set with `scripts/deploy.py deploy` through the dedicated Bible roles. The GitHub deploy role `GitHubActionsBibleVerseProdDeploy` lives in home-web's github-deploy-access app (CloudFormation stack `bible-verse-entry-stack`); this repo must not recreate it.
 
 ## Code Formatting
 
