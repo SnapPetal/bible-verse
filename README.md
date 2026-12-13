@@ -11,26 +11,25 @@ BibleVerse is a cloud-native application that provides simple API endpoints to f
 - **Random Bible Verse Generation**: Returns random verses from the entire Bible
 - **Multiple Text Versions**: Provides both CSB and Greek text
 - **RESTful API**: Clean HTTP endpoints with proper JSON responses
-- **Serverless Architecture**: AWS Lambda with API Gateway v2
+- **Serverless Architecture**: AWS Lambda (ARM64 + SnapStart) with API Gateway v2
 - **Cloud-Native**: S3 integration for data storage
 - **Health Monitoring**: Built-in health check endpoint
 - **CORS Support**: Cross-origin resource sharing enabled
 
 ## Technology Stack
 
-- **Backend Framework**: Spring Boot 4.1
+- **Backend Framework**: Spring Boot 4.2
 - **Language**: Java 25
 - **Cloud Platform**: AWS
-  - Lambda (serverless compute with SnapStart)
-  - API Gateway v2 (HTTP API)
+  - Lambda (serverless compute with ARM64 and SnapStart)
+  - API Gateway v2 (HTTP API with stage throttling)
   - S3 (data storage)
   - Route 53 (DNS)
   - ACM (SSL certificates)
-- **Infrastructure**: AWS CDK (TypeScript)
+- **Infrastructure**: AWS CDK (TypeScript 7 on Node.js 24)
 - **Dependencies**:
   - Spring Cloud Function
-  - AWS SDK for Java v2
-  - Lombok
+  - AWS SDK for Java v2 (`url-connection-client`)
 
 ## API Endpoints
 
@@ -73,7 +72,7 @@ Returns service health information and build details.
 ```json
 {
   "status": "healthy",
-  "packageName": "bibleverse",
+  "packageName": "Bible Verse",
   "version": "2.0.0",
   "time": "2024-01-15T10:30:00Z"
 }
@@ -85,7 +84,7 @@ All endpoints return:
 - `Content-Type: application/json`
 - `Access-Control-Allow-Origin: *`
 - `Access-Control-Allow-Methods: GET, OPTIONS`
-- `Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Access-Control-Allow-Origin, Access-Control-Allow-Methods`
+- `Access-Control-Allow-Headers: Content-Type`
 
 ## Setup and Deployment
 
@@ -100,7 +99,7 @@ All endpoints return:
 
    ```bash
    git clone <repository-url>
-   cd BibleVerse
+   cd bible-verse
    ```
 2. **Configure AWS credentials**
 
@@ -112,22 +111,24 @@ All endpoints return:
    ```bash
    mise install
    ```
-4. **Build the application**
+4. **Build and test the application**
 
    ```bash
-   mvn clean package
+   mvn clean verify
    ```
-5. **Synthesize CDK template**
+5. **Test and synthesize CDK template**
 
    ```bash
    cd .infrastructure
    pnpm install
+   pnpm build
+   pnpm test
    pnpm cdk synth
    ```
 
 ### Deployment
 
-1. **Deploy to AWS**
+1. **Deploy infrastructure changes to AWS**
 
    ```bash
    cd .infrastructure
@@ -142,8 +143,8 @@ All endpoints return:
 ### Infrastructure Components
 
 The CDK stack creates:
-- **Lambda Functions**: Two functions for different endpoints
-- **API Gateway v2**: HTTP API with custom domain
+- **Lambda Functions**: Two ARM64 SnapStart functions for `/` and `/about`
+- **API Gateway v2**: HTTP API with custom domain, explicit routes, and throttling
 - **S3 Bucket**: Data storage for Bible text files
 - **Route 53**: DNS configuration
 - **ACM Certificate**: SSL certificate for HTTPS
@@ -155,39 +156,43 @@ The CDK stack creates:
 The project uses several tools to maintain code quality:
 - **Spotless**: Code formatting with Palantir Java style
 - **SortPOM**: Maven POM file organization
-- **Maven Enforcer**: Blocks AWS SDK for Java v1 service artifacts
-- **Lombok**: Reduces boilerplate code
+- **Maven Enforcer**: Blocks AWS SDK for Java v1 service artifacts and requires Maven 3.9+
 
 ### CI/CD
 
-GitHub Actions installs the toolchain from `mise.toml` with `jdx/mise-action`, then deploys on pushes to `main`. AWS authentication uses GitHub OIDC. The deploy role `GitHubActionsBibleVerseProdDeploy` lives in home-web's github-deploy-access app (CloudFormation stack `bible-verse-entry-stack`); `AWS_ROLE_TO_ASSUME` points at that role ARN. The pnpm version in `mise.toml` matches `packageManager` in `.infrastructure/package.json`.
+GitHub Actions installs the toolchain from `mise.toml` with `jdx/mise-action`. Application changes pushed to `main` (or manual `workflow_dispatch`) run `.github/workflows/java-release.yml` one at a time, building with `mvn clean verify`, uploading the JAR with `scripts/deploy.py publish`, and updating both Lambdas in a single CloudFormation change set via `scripts/deploy.py deploy`. AWS authentication uses GitHub OIDC through `GitHubActionsBibleVerseProdDeploy` (managed in home-web's `bible-verse-entry-stack`), which assumes the scoped `BibleVerseCdkFilePublisher` and `BibleVerseCdkDeploy` roles. The pnpm version in `mise.toml` matches `packageManager` in `.infrastructure/package.json`.
 
 ### Project Structure
 
 ```
-BibleVerse/
+bible-verse/
 ├── src/main/java/com/thonbecker/bibleverse/
+│   ├── BibleVerseApplication.java
 │   ├── functions/           # Spring Cloud Functions
 │   │   ├── AboutHandler.java
 │   │   └── RandomBibleVerseHandler.java
-│   ├── model/              # Data models
+│   ├── model/              # Response records
 │   │   ├── AboutResponse.java
 │   │   └── RandomBibleVerseResponse.java
 │   └── service/            # Business logic
 │       ├── BibleVerseProperties.java
+│       ├── ConditionalOnRandomVerse.java
 │       └── FileService.java
-├── .infrastructure/        # AWS CDK code
+├── scripts/                # Serialized Lambda deployment script & tests
+├── .infrastructure/        # AWS CDK code & Node.js tests
 │   └── lib/
 │       └── bibleverse-stack.ts
-└── target/                # Build artifacts
+└── target/                 # Build artifacts
 ```
 
 ### Testing
 
-Run the test suite:
+Run the Java, deploy script, and CDK test suites:
 
 ```bash
 mvn test
+python3 -m unittest discover -s scripts -p 'test_*.py'
+pnpm --dir .infrastructure test
 ```
 
 ### Code Formatting
@@ -200,7 +205,7 @@ mvn spotless:apply
 
 ## JSON responses
 
-Both handlers return Java objects. Spring Cloud Function serializes them to JSON for API Gateway.
+Both handlers return Java records. Spring Cloud Function serializes them to JSON for API Gateway.
 
 ## Monitoring and Logs
 
@@ -210,7 +215,8 @@ Both handlers return Java objects. Spring Cloud Function serializes them to JSON
 ## Security
 
 - **HTTPS Only**: All endpoints use SSL/TLS encryption
-- **CORS Configuration**: Properly configured for web applications
+- **CORS Configuration**: Configured for GET/OPTIONS requests
+- **API Throttling**: Default stage rate and burst limits configured on API Gateway
 - **S3 Security**: Private bucket with SSE-S3 encryption, TLS 1.2 or newer, and IAM access limited to the random-verse function
 - **Lambda Security**: Minimal IAM permissions following least privilege principle
 

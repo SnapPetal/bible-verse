@@ -1,4 +1,11 @@
-import { Stack, StackProps, RemovalPolicy, Duration, Annotations, CfnResource } from 'aws-cdk-lib';
+import {
+  Annotations,
+  CfnResource,
+  Duration,
+  RemovalPolicy,
+  Stack,
+  type StackProps,
+} from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
@@ -7,15 +14,14 @@ import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import {
-  HttpApi,
-  DomainName,
-  HttpMethod,
+  CfnStage,
   CorsHttpMethod,
+  DomainName,
+  HttpApi,
+  HttpMethod,
 } from 'aws-cdk-lib/aws-apigatewayv2';
-import {
-  HttpLambdaIntegration,
-} from 'aws-cdk-lib/aws-apigatewayv2-integrations';
-import * as path from "path";
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as path from 'node:path';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import { RetentionDays } from 'aws-cdk-lib/aws-logs';
 
@@ -41,14 +47,15 @@ export class BibleVerseStack extends Stack {
 
     const aboutFunction = new lambda.Function(this, 'AboutFunction', {
       runtime: lambda.Runtime.JAVA_25,
-      memorySize: 1024,
-      timeout: Duration.seconds(30),
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 512,
+      timeout: Duration.seconds(10),
       snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
       logGroup: aboutFunctionLogGroup,
       handler: 'org.springframework.cloud.function.adapter.aws.FunctionInvoker',
       code: lambda.Code.fromAsset('../target/bibleverse-2.0.0-aws.jar'),
       environment: {
-        'SPRING_CLOUD_FUNCTION_DEFINITION': 'aboutHandler'
+        SPRING_CLOUD_FUNCTION_DEFINITION: 'aboutHandler',
       },
     });
 
@@ -72,15 +79,16 @@ export class BibleVerseStack extends Stack {
 
     const randomBibleVerseFunction = new lambda.Function(this, 'RandomBibleVerseFunction', {
       runtime: lambda.Runtime.JAVA_25,
+      architecture: lambda.Architecture.ARM_64,
       memorySize: 1024,
-      timeout: Duration.seconds(30),
+      timeout: Duration.seconds(10),
       snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
       logGroup: randomBibleVerseFunctionLogGroup,
       handler: 'org.springframework.cloud.function.adapter.aws.FunctionInvoker',
       code: lambda.Code.fromAsset('../target/bibleverse-2.0.0-aws.jar'),
       environment: {
-        'SPRING_CLOUD_FUNCTION_DEFINITION': 'randomBibleVerseHandler',
-        'BIBLEVERSE_S3_BUCKET_NAME': bucket.bucketName,
+        SPRING_CLOUD_FUNCTION_DEFINITION: 'randomBibleVerseHandler',
+        BIBLEVERSE_S3_BUCKET_NAME: bucket.bucketName,
       },
     });
 
@@ -92,12 +100,11 @@ export class BibleVerseStack extends Stack {
     });
 
     const deployment = new s3deploy.BucketDeployment(this, 'DeployBibleVerse', {
-      sources: [s3deploy.Source.asset(path.join(__dirname, 'data', 'files'))],
+      sources: [s3deploy.Source.asset(path.join(import.meta.dirname, 'data', 'files'))],
       destinationBucket: bucket,
     });
 
-    // Preservation only: keep construct identities, properties and auto-delete tags intact.
-    // Do not replace this with removal of autoDeleteObjects or a bucket property change.
+    // Retain critical stateful/versioned resources in CloudFormation.
     const retainedResources: Array<[Construct | undefined, string]> = [
       [bucket.node.defaultChild, 'AWS::S3::Bucket'],
       [bucket.node.findChild('AutoDeleteObjectsCustomResource').node.defaultChild, 'Custom::S3AutoDeleteObjects'],
@@ -109,8 +116,6 @@ export class BibleVerseStack extends Stack {
       if (!(resource instanceof CfnResource) || resource.cfnResourceType !== expectedType) {
         throw new Error(`Retention target missing or changed: ${expectedType}`);
       }
-      // Raw lifecycle overrides deliberately leave the L2 DESTROY/auto-delete validation
-      // configuration intact. Regression tests must inspect the emitted template.
       resource.addOverride('DeletionPolicy', 'Retain');
       resource.addOverride('UpdateReplacePolicy', 'Retain');
     }
@@ -127,33 +132,42 @@ export class BibleVerseStack extends Stack {
       corsPreflight: {
         allowOrigins: ['*'],
         allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.OPTIONS],
-        allowHeaders: [
-          'Content-Type',
-          'Access-Control-Allow-Headers',
-          'Access-Control-Allow-Origin',
-          'Access-Control-Allow-Methods',
-        ],
+        allowHeaders: ['Content-Type'],
       },
-      defaultIntegration: new HttpLambdaIntegration('DefaultIntegration', randomBibleVerseAlias),
       defaultDomainMapping: {
         domainName: dn,
       },
     });
 
+    const defaultStage = api.defaultStage?.node.defaultChild;
+    if (defaultStage instanceof CfnStage) {
+      defaultStage.defaultRouteSettings = {
+        throttlingBurstLimit: 50,
+        throttlingRateLimit: 25,
+      };
+    }
+
+    api.addRoutes({
+      path: '/',
+      methods: [HttpMethod.GET],
+      integration: new HttpLambdaIntegration('DefaultIntegration', randomBibleVerseAlias),
+    });
+
     api.addRoutes({
       path: '/about',
       methods: [HttpMethod.GET],
-      integration: new HttpLambdaIntegration('AboutIntegration', aboutAlias)
+      integration: new HttpLambdaIntegration('AboutIntegration', aboutAlias),
     });
 
     new route53.ARecord(this, 'AliasBibleVerse', {
       zone: route53.HostedZone.fromHostedZoneAttributes(this, 'HostedZoneBibleVerse', {
         hostedZoneId: 'Z0960080GF0UBO75OWWP',
-        zoneName: 'thonbecker.com'
+        zoneName: 'thonbecker.com',
       }),
       recordName: 'bibleverse.thonbecker.com',
-      target: route53.RecordTarget.fromAlias(new targets.ApiGatewayv2DomainProperties(dn.regionalDomainName, dn.regionalHostedZoneId)),
+      target: route53.RecordTarget.fromAlias(
+        new targets.ApiGatewayv2DomainProperties(dn.regionalDomainName, dn.regionalHostedZoneId),
+      ),
     });
   }
 }
-

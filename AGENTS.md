@@ -7,8 +7,8 @@ This file provides guidance to coding agents working with code in this repositor
 ### Java (from project root)
 
 - `mvn clean verify` — build, test, and package (CI uses this)
-- `mvn spotless:apply` — auto-format Java, POM, JS, and Markdown (Palantir Java format)
-- `mvn test -Dtest=BibleVerseApplicationTests#methodName` — run a single test
+- `mvn spotless:apply` — auto-format Java, POM, and Markdown (Palantir Java format)
+- `mvn test -Dtest=AboutOnlyContextTests#aboutFunctionDoesNotLoadBibleData` — run a single test
 - Output artifact: `target/bibleverse-2.0.0-aws.jar` (shaded JAR referenced by CDK)
 
 ### CDK Infrastructure (from `.infrastructure/`)
@@ -16,11 +16,12 @@ This file provides guidance to coding agents working with code in this repositor
 - `pnpm install && pnpm cdk synth` — synthesize CloudFormation
 - `pnpm cdk deploy --all` — deploy to AWS
 - `pnpm cdk diff` — preview changes
-- `pnpm test` — run CDK Jest tests
+- `pnpm build` — typecheck with TypeScript 7 (`tsc --noEmit`)
+- `pnpm test` — run CDK tests with Node's built-in test runner (`node --test`)
 
 ### Toolchain
 
-`mise.toml` is the only tool-version source: Java Corretto 25, Maven 3.9, Node.js 24, pnpm 10.34.7. CI installs that file with `jdx/mise-action`. `packageManager` in `.infrastructure/package.json` is the same pnpm version.
+`mise.toml` is the only tool-version source: Java Corretto 25, Maven 3.9, Node.js 24, pnpm 10.34.10. CI installs that file with `jdx/mise-action`. `packageManager` in `.infrastructure/package.json` is the same pnpm version.
 
 ## Architecture
 
@@ -29,8 +30,8 @@ Serverless REST API returning random Bible verses in CSB (English) and Greek tra
 **Request flow:** API Gateway v2 → Lambda (Spring Cloud Function adapter) → `RandomBibleVerseHandler` → pre-indexed in-memory verse data
 
 **Key design decisions:**
-- Bible XML files (CSB + Greek) are stored in S3, loaded once at Lambda init, and pre-indexed into `List<Book>` / `Chapter` / `Verse` records for O(1) random access. DOM documents are discarded after indexing.
-- SnapStart is enabled on the RandomBibleVerse Lambda with a published version + `live` alias. The API Gateway routes to the alias, not `$LATEST`.
+- Bible XML files (CSB + Greek) are stored in S3, stream-parsed with StAX once at Lambda init, and pre-indexed into a flat immutable `List<IndexedVerse>` for O(1) random access. `FileService` closes the S3 client immediately after startup indexing so no idle client is kept in the SnapStart snapshot.
+- SnapStart is enabled on both Lambdas with a published version + `live` alias. The API Gateway routes explicit `GET /` and `GET /about` paths to the aliases, not `$LATEST`.
 - Two Lambdas share the shaded JAR. Each sets `SPRING_CLOUD_FUNCTION_DEFINITION` to one function: `randomBibleVerseHandler` (`GET /`) and `aboutHandler` (`GET /about`). The about function does not load the Bible XML.
 - The Java app must be built (`mvn clean verify`) before `cdk deploy` since CDK references the JAR directly.
 
@@ -42,6 +43,6 @@ Application deployments run via `.github/workflows/java-release.yml` on pushes t
 
 ## Code Formatting
 
-Spotless runs automatically during `mvn verify`. Run `mvn spotless:apply` before committing to avoid failures. Enforces Palantir Java format, POM sorting (by scope then groupId), and Prettier for JS.
+Spotless runs automatically during `mvn verify`. Run `mvn spotless:apply` before committing to avoid failures. Enforces Palantir Java format, POM sorting (by scope then groupId), and Flexmark for Markdown.
 
-Maven Enforcer bans `com.amazonaws:aws-java-sdk*` artifacts so AWS service clients stay on AWS SDK for Java v2.
+Maven Enforcer requires Maven 3.9+ and bans `com.amazonaws:aws-java-sdk*` artifacts so AWS service clients stay on AWS SDK for Java v2.

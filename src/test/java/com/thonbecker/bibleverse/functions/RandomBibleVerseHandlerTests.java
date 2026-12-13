@@ -15,15 +15,21 @@ import org.mockito.Mockito;
 
 class RandomBibleVerseHandlerTests {
     private static RandomBibleVerseHandler handler;
+    private static FileService fileService;
 
     @BeforeAll
     static void loadBible() throws Exception {
-        FileService fileService = Mockito.mock(FileService.class);
+        fileService = Mockito.mock(FileService.class);
         Mockito.when(fileService.getFile("csb/bible.xml"))
                 .thenReturn(new FileInputStream(".infrastructure/lib/data/files/csb/bible.xml"));
         Mockito.when(fileService.getFile("greek/bible.xml"))
                 .thenReturn(new FileInputStream(".infrastructure/lib/data/files/greek/bible.xml"));
         handler = new RandomBibleVerseHandler(fileService);
+    }
+
+    @Test
+    void closesFileServiceAfterStartupLoad() {
+        Mockito.verify(fileService).close();
     }
 
     @Test
@@ -54,12 +60,11 @@ class RandomBibleVerseHandlerTests {
 
         RandomBibleVerseResponse response = handler.toResponse(gap);
 
-        assertEquals("3 John", response.getBook());
-        assertEquals("1", response.getChapter());
-        assertEquals("15", response.getVerse());
-        assertTrue(response.getText().containsKey("CSB"));
-        assertFalse(response.getText().get("CSB").isBlank());
-        assertFalse(response.getText().containsKey("Greek"));
+        assertEquals("3 John", response.book());
+        assertEquals("1", response.chapter());
+        assertEquals("15", response.verse());
+        assertEquals(List.of("CSB"), List.copyOf(response.text().keySet()));
+        assertFalse(response.text().get("CSB").isBlank());
     }
 
     @Test
@@ -67,13 +72,14 @@ class RandomBibleVerseHandlerTests {
         RandomBibleVerseResponse response = handler.get();
 
         assertTrue(handler.indexedVerses().stream()
-                .anyMatch(verse -> verse.book().equals(response.getBook())
-                        && verse.chapter().equals(response.getChapter())
-                        && verse.number().equals(response.getVerse())
-                        && verse.csb().equals(response.getText().get("CSB"))));
-        assertFalse(response.getText().get("CSB").isBlank());
-        if (response.getText().containsKey("Greek")) {
-            assertFalse(response.getText().get("Greek").isBlank());
+                .anyMatch(verse -> verse.book().equals(response.book())
+                        && verse.chapter().equals(response.chapter())
+                        && verse.number().equals(response.verse())
+                        && verse.csb().equals(response.text().get("CSB"))));
+        assertFalse(response.text().get("CSB").isBlank());
+        if (response.text().containsKey("Greek")) {
+            assertEquals(List.of("CSB", "Greek"), List.copyOf(response.text().keySet()));
+            assertFalse(response.text().get("Greek").isBlank());
         }
     }
 }

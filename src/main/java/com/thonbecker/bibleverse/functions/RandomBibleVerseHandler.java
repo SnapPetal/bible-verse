@@ -5,23 +5,27 @@ import com.thonbecker.bibleverse.service.ConditionalOnRandomVerse;
 import com.thonbecker.bibleverse.service.FileService;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilderFactory;
-import lombok.extern.slf4j.Slf4j;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
 
 @Component
 @ConditionalOnRandomVerse
-@Slf4j
 public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseResponse> {
+    private static final Logger log = LoggerFactory.getLogger(RandomBibleVerseHandler.class);
+
     private final List<IndexedVerse> verses;
 
     private static final List<String> BOOK_NAMES = List.of(
@@ -93,10 +97,11 @@ public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseRespons
             "Revelation");
 
     public RandomBibleVerseHandler(FileService fileService) {
-        try {
-            Document csbDoc = parseXml(fileService.getFile("csb/bible.xml"));
-            Document greekDoc = parseXml(fileService.getFile("greek/bible.xml"));
-            this.verses = indexBibles(csbDoc, greekDoc);
+        try (fileService) {
+            XMLInputFactory factory = createXmlInputFactory();
+            Map<String, Map<String, Map<String, String>>> greekIndex =
+                    indexGreek(factory, fileService.getFile("greek/bible.xml"));
+            this.verses = indexCsb(factory, fileService.getFile("csb/bible.xml"), greekIndex);
         } catch (Exception e) {
             throw new RuntimeException("Failed to load Bible XML data", e);
         }
@@ -112,87 +117,98 @@ public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseRespons
     }
 
     RandomBibleVerseResponse toResponse(IndexedVerse verse) {
-        Map<String, String> verseText;
+        Map<String, String> verseText = new LinkedHashMap<>();
+        verseText.put("CSB", verse.csb);
         if (verse.greek != null) {
-            verseText = Map.of("CSB", verse.csb, "Greek", verse.greek);
+            verseText.put("Greek", verse.greek);
         } else {
-            verseText = Map.of("CSB", verse.csb);
             log.info("No Greek data found for {} {}:{}", verse.book, verse.chapter, verse.number);
         }
 
-        return RandomBibleVerseResponse.builder()
-                .book(verse.book)
-                .chapter(verse.chapter)
-                .verse(verse.number)
-                .text(verseText)
-                .build();
+        return new RandomBibleVerseResponse(
+                verse.book, verse.chapter, verse.number, Collections.unmodifiableMap(verseText));
     }
 
-    private Document parseXml(InputStream is) throws Exception {
-        try (is) {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-            factory.setExpandEntityReferences(false);
-            factory.setXIncludeAware(false);
-            return factory.newDocumentBuilder().parse(is);
-        }
+    private static XMLInputFactory createXmlInputFactory() {
+        XMLInputFactory factory = XMLInputFactory.newInstance();
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        return factory;
     }
 
-    private List<IndexedVerse> indexBibles(Document csbDoc, Document greekDoc) {
-        // Index Greek text by book/chapter/verse number for O(1) lookup
+    private static Map<String, Map<String, Map<String, String>>> indexGreek(XMLInputFactory factory, InputStream is)
+            throws Exception {
         Map<String, Map<String, Map<String, String>>> greekIndex = new HashMap<>();
-        NodeList greekBooks = greekDoc.getElementsByTagName("book");
-        for (int i = 0; i < greekBooks.getLength(); i++) {
-            Element greekBook = (Element) greekBooks.item(i);
-            String bookNum = greekBook.getAttribute("number");
-            Map<String, Map<String, String>> chapterMap = new HashMap<>();
-            greekIndex.put(bookNum, chapterMap);
-            NodeList greekChapters = greekBook.getElementsByTagName("chapter");
-            for (int j = 0; j < greekChapters.getLength(); j++) {
-                Element greekChapter = (Element) greekChapters.item(j);
-                String chapterNum = greekChapter.getAttribute("number");
-                Map<String, String> verseMap = new HashMap<>();
-                chapterMap.put(chapterNum, verseMap);
-                NodeList greekVerses = greekChapter.getElementsByTagName("verse");
-                for (int k = 0; k < greekVerses.getLength(); k++) {
-                    Element greekVerse = (Element) greekVerses.item(k);
-                    verseMap.put(greekVerse.getAttribute("number"), greekVerse.getTextContent());
-                }
-            }
-        }
+        streamVerses(
+                factory,
+                is,
+                (bookNum, chapterNum, verseNum, text) -> greekIndex
+                        .computeIfAbsent(bookNum, ignored -> new HashMap<>())
+                        .computeIfAbsent(chapterNum, ignored -> new HashMap<>())
+                        .put(verseNum, text));
+        return greekIndex;
+    }
 
+    private static List<IndexedVerse> indexCsb(
+            XMLInputFactory factory, InputStream is, Map<String, Map<String, Map<String, String>>> greekIndex)
+            throws Exception {
         List<IndexedVerse> result = new ArrayList<>();
-        NodeList csbBooks = csbDoc.getElementsByTagName("book");
-        for (int i = 0; i < csbBooks.getLength(); i++) {
-            Element csbBook = (Element) csbBooks.item(i);
-            String bookNum = csbBook.getAttribute("number");
+        streamVerses(factory, is, (bookNum, chapterNum, verseNum, csbText) -> {
             String bookName = bookName(bookNum);
             Map<String, Map<String, String>> greekChapters = greekIndex.get(bookNum);
-
-            NodeList csbChapters = csbBook.getElementsByTagName("chapter");
-            for (int j = 0; j < csbChapters.getLength(); j++) {
-                Element csbChapter = (Element) csbChapters.item(j);
-                String chapterNum = csbChapter.getAttribute("number");
-                Map<String, String> greekVerses = greekChapters != null ? greekChapters.get(chapterNum) : null;
-
-                NodeList csbVerses = csbChapter.getElementsByTagName("verse");
-                for (int k = 0; k < csbVerses.getLength(); k++) {
-                    Element csbVerse = (Element) csbVerses.item(k);
-                    String verseNum = csbVerse.getAttribute("number");
-                    String greekText = greekVerses != null ? greekVerses.get(verseNum) : null;
-                    result.add(new IndexedVerse(bookName, chapterNum, verseNum, csbVerse.getTextContent(), greekText));
-                }
-            }
-        }
+            Map<String, String> greekVerses = greekChapters != null ? greekChapters.get(chapterNum) : null;
+            String greekText = greekVerses != null ? greekVerses.get(verseNum) : null;
+            result.add(new IndexedVerse(bookName, chapterNum, verseNum, csbText, greekText));
+        });
         if (result.isEmpty()) {
             throw new IllegalStateException("Bible XML contained no verses");
         }
         return List.copyOf(result);
+    }
+
+    private static void streamVerses(XMLInputFactory factory, InputStream is, VerseConsumer consumer) throws Exception {
+        try (is) {
+            XMLStreamReader reader = factory.createXMLStreamReader(is);
+            try {
+                String currentBook = null;
+                String currentChapter = null;
+                while (reader.hasNext()) {
+                    if (reader.next() != XMLStreamConstants.START_ELEMENT) {
+                        continue;
+                    }
+                    switch (reader.getLocalName()) {
+                        case "book" -> currentBook = reader.getAttributeValue(null, "number");
+                        case "chapter" -> currentChapter = reader.getAttributeValue(null, "number");
+                        case "verse" -> {
+                            String verseNum = reader.getAttributeValue(null, "number");
+                            String text = readElementText(reader);
+                            consumer.accept(currentBook, currentChapter, verseNum, text);
+                        }
+                        default -> {}
+                    }
+                }
+            } finally {
+                reader.close();
+            }
+        }
+    }
+
+    private static String readElementText(XMLStreamReader reader) throws XMLStreamException {
+        StringBuilder text = new StringBuilder();
+        int depth = 1;
+        while (depth > 0 && reader.hasNext()) {
+            int event = reader.next();
+            if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
+                text.append(reader.getText());
+            } else if (event == XMLStreamConstants.START_ELEMENT) {
+                depth++;
+            } else if (event == XMLStreamConstants.END_ELEMENT) {
+                depth--;
+            }
+        }
+        return text.toString();
     }
 
     private static String bookName(String bookNum) {
@@ -206,6 +222,11 @@ public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseRespons
             throw new IllegalStateException("Unknown Bible book number: " + bookNum);
         }
         return BOOK_NAMES.get(bookIndex);
+    }
+
+    @FunctionalInterface
+    private interface VerseConsumer {
+        void accept(String bookNum, String chapterNum, String verseNum, String text);
     }
 
     record IndexedVerse(String book, String chapter, String number, String csb, String greek) {}

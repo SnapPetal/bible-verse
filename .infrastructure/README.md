@@ -6,9 +6,9 @@ The `cdk.json` file tells the CDK Toolkit how to execute your app.
 
 ## Useful commands
 
-* `pnpm build`      compile typescript to js
-* `pnpm watch`      watch for changes and compile
-* `pnpm test`       perform the jest unit tests
+* `pnpm build`      typecheck with TypeScript 7
+* `pnpm watch`      watch for changes and typecheck
+* `pnpm test`       run CDK unit tests with `node --test`
 * `pnpm cdk deploy` deploy this stack to your default AWS account/region
 * `pnpm cdk diff`   compare deployed stack with current state
 * `pnpm cdk synth`  emits the synthesized CloudFormation template

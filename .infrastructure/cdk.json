@@ -1,5 +1,5 @@
 {
-  "app": "pnpm exec ts-node --prefer-ts-exts bin/bibleverse.ts",
+  "app": "node bin/bibleverse.ts",
   "watch": {
     "include": [
       "**"

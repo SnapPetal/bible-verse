@@ -23,7 +23,7 @@ runs:
         esac
         echo "arn=arn:aws:iam::664759038511:role/$role" >> "$GITHUB_OUTPUT"
     - name: Authenticate fresh entry role with OIDC
-      uses: aws-actions/configure-aws-credentials@v6
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
       with:
         role-to-assume: arn:aws:iam::664759038511:role/GitHubActionsBibleVerseProdDeploy
         aws-region: us-east-1
@@ -32,7 +32,7 @@ runs:
         unset-current-credentials: true
         role-chaining: false
     - name: Assume scoped role
-      uses: aws-actions/configure-aws-credentials@v6
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
       with:
         role-to-assume: ${{ steps.target.outputs.arn }}
         role-chaining: true

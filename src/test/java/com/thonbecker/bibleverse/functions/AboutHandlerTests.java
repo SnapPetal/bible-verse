@@ -19,10 +19,10 @@ class AboutHandlerTests {
 
         AboutResponse response = new AboutHandler(new BuildProperties(properties)).get();
 
-        assertEquals("healthy", response.getStatus());
-        assertEquals("Bible Verse", response.getPackageName());
-        assertEquals("2.0.0", response.getVersion());
-        assertEquals("2026-01-15T10:30:00Z", response.getTime());
+        assertEquals("healthy", response.status());
+        assertEquals("Bible Verse", response.packageName());
+        assertEquals("2.0.0", response.version());
+        assertEquals("2026-01-15T10:30:00Z", response.time());
     }
 
     @Test
@@ -33,6 +33,6 @@ class AboutHandlerTests {
 
         AboutResponse response = new AboutHandler(new BuildProperties(properties)).get();
 
-        assertNull(response.getTime());
+        assertNull(response.time());
     }
 }

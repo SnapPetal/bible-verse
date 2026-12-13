@@ -4,23 +4,29 @@ import java.io.InputStream;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 
 @Service
 @ConditionalOnRandomVerse
-public class FileService implements DisposableBean {
-    private final S3Client s3Client;
+public class FileService implements AutoCloseable, DisposableBean {
     private final String bucketName;
+    private S3Client s3Client;
 
     public FileService(BibleVerseProperties properties) {
         this.bucketName = properties.bucketName();
-        this.s3Client =
-                S3Client.builder().region(Region.of(properties.region())).build();
+        this.s3Client = S3Client.builder()
+                .region(Region.of(properties.region()))
+                .httpClient(UrlConnectionHttpClient.create())
+                .build();
     }
 
     public InputStream getFile(String fileName) {
+        if (this.s3Client == null) {
+            throw new IllegalStateException("FileService has already been closed");
+        }
         GetObjectRequest objectRequest =
                 GetObjectRequest.builder().key(fileName).bucket(bucketName).build();
         try {
@@ -31,7 +37,15 @@ public class FileService implements DisposableBean {
     }
 
     @Override
+    public void close() {
+        if (this.s3Client != null) {
+            this.s3Client.close();
+            this.s3Client = null;
+        }
+    }
+
+    @Override
     public void destroy() {
-        this.s3Client.close();
+        close();
     }
 }

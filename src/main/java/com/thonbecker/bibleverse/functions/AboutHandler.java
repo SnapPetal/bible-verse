@@ -17,11 +17,10 @@ public class AboutHandler implements Supplier<AboutResponse> {
     @Override
     public AboutResponse get() {
         Instant builtAt = buildProperties.getTime();
-        return AboutResponse.builder()
-                .status("healthy")
-                .packageName(buildProperties.getName())
-                .version(buildProperties.getVersion())
-                .time(builtAt == null ? null : builtAt.toString())
-                .build();
+        return new AboutResponse(
+                "healthy",
+                buildProperties.getName(),
+                buildProperties.getVersion(),
+                builtAt == null ? null : builtAt.toString());
     }
 }
