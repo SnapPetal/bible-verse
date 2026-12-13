@@ -2,7 +2,6 @@ package com.thonbecker.bibleverse.functions;
 
 import com.thonbecker.bibleverse.model.RandomBibleVerseResponse;
 import com.thonbecker.bibleverse.service.ConditionalOnRandomVerse;
-import com.thonbecker.bibleverse.service.FileService;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,12 +18,15 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnRandomVerse
 public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseResponse> {
     private static final Logger log = LoggerFactory.getLogger(RandomBibleVerseHandler.class);
+    private static final String BSB_RESOURCE = "bible/bsb/bible.xml";
+    private static final String GREEK_RESOURCE = "bible/greek/bible.xml";
 
     private final List<IndexedVerse> verses;
 
@@ -96,12 +98,12 @@ public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseRespons
             "Jude",
             "Revelation");
 
-    public RandomBibleVerseHandler(FileService fileService) {
-        try (fileService) {
+    public RandomBibleVerseHandler() {
+        try {
             XMLInputFactory factory = createXmlInputFactory();
             Map<String, Map<String, Map<String, String>>> greekIndex =
-                    indexGreek(factory, fileService.getFile("greek/bible.xml"));
-            this.verses = indexCsb(factory, fileService.getFile("csb/bible.xml"), greekIndex);
+                    indexGreek(factory, new ClassPathResource(GREEK_RESOURCE).getInputStream());
+            this.verses = indexEnglish(factory, new ClassPathResource(BSB_RESOURCE).getInputStream(), greekIndex);
         } catch (Exception e) {
             throw new RuntimeException("Failed to load Bible XML data", e);
         }
@@ -118,7 +120,7 @@ public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseRespons
 
     RandomBibleVerseResponse toResponse(IndexedVerse verse) {
         Map<String, String> verseText = new LinkedHashMap<>();
-        verseText.put("CSB", verse.csb);
+        verseText.put("BSB", verse.bsb);
         if (verse.greek != null) {
             verseText.put("Greek", verse.greek);
         } else {
@@ -151,16 +153,16 @@ public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseRespons
         return greekIndex;
     }
 
-    private static List<IndexedVerse> indexCsb(
+    private static List<IndexedVerse> indexEnglish(
             XMLInputFactory factory, InputStream is, Map<String, Map<String, Map<String, String>>> greekIndex)
             throws Exception {
         List<IndexedVerse> result = new ArrayList<>();
-        streamVerses(factory, is, (bookNum, chapterNum, verseNum, csbText) -> {
+        streamVerses(factory, is, (bookNum, chapterNum, verseNum, bsbText) -> {
             String bookName = bookName(bookNum);
             Map<String, Map<String, String>> greekChapters = greekIndex.get(bookNum);
             Map<String, String> greekVerses = greekChapters != null ? greekChapters.get(chapterNum) : null;
             String greekText = greekVerses != null ? greekVerses.get(verseNum) : null;
-            result.add(new IndexedVerse(bookName, chapterNum, verseNum, csbText, greekText));
+            result.add(new IndexedVerse(bookName, chapterNum, verseNum, bsbText, greekText));
         });
         if (result.isEmpty()) {
             throw new IllegalStateException("Bible XML contained no verses");
@@ -229,5 +231,5 @@ public class RandomBibleVerseHandler implements Supplier<RandomBibleVerseRespons
         void accept(String bookNum, String chapterNum, String verseNum, String text);
     }
 
-    record IndexedVerse(String book, String chapter, String number, String csb, String greek) {}
+    record IndexedVerse(String book, String chapter, String number, String bsb, String greek) {}
 }

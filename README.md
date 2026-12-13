@@ -1,18 +1,17 @@
 # BibleVerse API
 
-A RESTful API service that generates random Bible verses using Spring Boot and AWS Lambda. The service provides both CSB (Christian Standard Bible) and Greek text for each verse.
+A RESTful API service that generates random Bible verses using Spring Boot and AWS Lambda. The service provides both BSB (Berean Standard Bible, CC0 Public Domain) and Greek (Neophytos Vamvas, Public Domain) text for each verse.
 
 ## Overview
 
-BibleVerse is a cloud-native application that provides simple API endpoints to fetch random Bible verses. The service is deployed as AWS Lambda functions using Spring Cloud Function and uses S3 for data storage.
+BibleVerse is a cloud-native application that provides simple API endpoints to fetch random Bible verses. The service is deployed as AWS Lambda functions using Spring Cloud Function, with the public-domain Bible XML files bundled on the classpath and indexed once during SnapStart initialization.
 
 ## Features
 
-- **Random Bible Verse Generation**: Returns random verses from the entire Bible
-- **Multiple Text Versions**: Provides both CSB and Greek text
+- **Random Bible Verse Generation**: Returns random verses from all 66 books (31,086 verses)
+- **Multiple Text Versions**: Provides both BSB (English) and Greek text with 100% verse alignment
 - **RESTful API**: Clean HTTP endpoints with proper JSON responses
 - **Serverless Architecture**: AWS Lambda (ARM64 + SnapStart) with API Gateway v2
-- **Cloud-Native**: S3 integration for data storage
 - **Health Monitoring**: Built-in health check endpoint
 - **CORS Support**: Cross-origin resource sharing enabled
 
@@ -23,13 +22,11 @@ BibleVerse is a cloud-native application that provides simple API endpoints to f
 - **Cloud Platform**: AWS
   - Lambda (serverless compute with ARM64 and SnapStart)
   - API Gateway v2 (HTTP API with stage throttling)
-  - S3 (data storage)
   - Route 53 (DNS)
   - ACM (SSL certificates)
 - **Infrastructure**: AWS CDK (TypeScript 7 on Node.js 24)
 - **Dependencies**:
   - Spring Cloud Function
-  - AWS SDK for Java v2 (`url-connection-client`)
 
 ## API Endpoints
 
@@ -45,7 +42,7 @@ https://bibleverse.thonbecker.com
 
 **GET** `/`
 
-Returns a random Bible verse with both CSB and Greek text.
+Returns a random Bible verse with both BSB and Greek text.
 
 **Response:**
 
@@ -55,7 +52,7 @@ Returns a random Bible verse with both CSB and Greek text.
   "chapter": "3",
   "verse": "16",
   "text": {
-    "CSB": "For God loved the world in this way: He gave his one and only Son, so that everyone who believes in him will not perish but have eternal life.",
+    "BSB": "For God so loved the world that He gave His one and only Son, that everyone who believes in Him shall not perish but have eternal life.",
     "Greek": "Οὕτω γὰρ ἠγάπησεν ὁ Θεὸς τὸν κόσμον, ὥστε ἔδωκε τὸν Υἱὸν αὑτοῦ τὸν μονογενῆ, διὰ νὰ μή ἀπολεσθῇ πᾶς ὁ πιστεύων εἰς αὐτόν, ἀλλὰ νὰ ἔχῃ ζωὴν αἰώνιον."
   }
 }
@@ -145,7 +142,7 @@ All endpoints return:
 The CDK stack creates:
 - **Lambda Functions**: Two ARM64 SnapStart functions for `/` and `/about`
 - **API Gateway v2**: HTTP API with custom domain, explicit routes, and throttling
-- **S3 Bucket**: Data storage for Bible text files
+- **S3 Bucket**: Private bucket for synced Bible text files
 - **Route 53**: DNS configuration
 - **ACM Certificate**: SSL certificate for HTTPS
 
@@ -160,34 +157,36 @@ The project uses several tools to maintain code quality:
 
 ### CI/CD
 
-GitHub Actions installs the toolchain from `mise.toml` with `jdx/mise-action`. Application changes pushed to `main` (or manual `workflow_dispatch`) run `.github/workflows/java-release.yml` one at a time, building with `mvn clean verify`, uploading the JAR with `scripts/deploy.py publish`, and updating both Lambdas in a single CloudFormation change set via `scripts/deploy.py deploy`. AWS authentication uses GitHub OIDC through `GitHubActionsBibleVerseProdDeploy` (managed in home-web's `bible-verse-entry-stack`), which assumes the scoped `BibleVerseCdkFilePublisher` and `BibleVerseCdkDeploy` roles. The pnpm version in `mise.toml` matches `packageManager` in `.infrastructure/package.json`.
+GitHub Actions installs the toolchain from `mise.toml` with `jdx/mise-action`. Application and Bible data changes pushed to `main` (or manual `workflow_dispatch`) run `.github/workflows/java-release.yml` one at a time, building with `mvn clean verify`, uploading the JAR with `scripts/deploy.py publish`, and updating both Lambdas in a single CloudFormation change set via `scripts/deploy.py deploy`. AWS authentication uses GitHub OIDC through `GitHubActionsBibleVerseProdDeploy` (managed in home-web's `bible-verse-entry-stack`), which assumes the scoped `BibleVerseCdkFilePublisher` and `BibleVerseCdkDeploy` roles. The pnpm version in `mise.toml` matches `packageManager` in `.infrastructure/package.json`.
 
 ### Project Structure
 
 ```
 bible-verse/
-├── src/main/java/com/thonbecker/bibleverse/
-│   ├── BibleVerseApplication.java
-│   ├── functions/           # Spring Cloud Functions
-│   │   ├── AboutHandler.java
-│   │   └── RandomBibleVerseHandler.java
-│   ├── model/              # Response records
-│   │   ├── AboutResponse.java
-│   │   └── RandomBibleVerseResponse.java
-│   └── service/            # Business logic
-│       ├── BibleVerseProperties.java
-│       ├── ConditionalOnRandomVerse.java
-│       └── FileService.java
-├── scripts/                # Serialized Lambda deployment script & tests
-├── .infrastructure/        # AWS CDK code & Node.js tests
+├── src/main/
+│   ├── java/com/thonbecker/bibleverse/
+│   │   ├── BibleVerseApplication.java
+│   │   ├── functions/           # Spring Cloud Functions
+│   │   │   ├── AboutHandler.java
+│   │   │   └── RandomBibleVerseHandler.java
+│   │   ├── model/               # Response records
+│   │   │   ├── AboutResponse.java
+│   │   │   └── RandomBibleVerseResponse.java
+│   │   └── service/             # Function activation condition
+│   │       └── ConditionalOnRandomVerse.java
+│   └── resources/bible/         # Bundled public-domain Bible XML files
+│       ├── bsb/bible.xml
+│       └── greek/bible.xml
+├── scripts/                     # Deploy & Bible XML sync scripts and tests
+├── .infrastructure/             # AWS CDK code & Node.js tests
 │   └── lib/
 │       └── bibleverse-stack.ts
-└── target/                 # Build artifacts
+└── target/                      # Build artifacts
 ```
 
 ### Testing
 
-Run the Java, deploy script, and CDK test suites:
+Run the Java, scripts, and CDK test suites:
 
 ```bash
 mvn test
@@ -210,24 +209,23 @@ Both handlers return Java records. Spring Cloud Function serializes them to JSON
 ## Monitoring and Logs
 
 - **CloudWatch Logs**: Lambda function logs with 3-day retention
-- **Health Monitoring**: `/about` returns build details (`packageName`, `version`, `time`) and a `healthy` status. It does not check S3.
+- **Health Monitoring**: `/about` returns build details (`packageName`, `version`, `time`) and a `healthy` status.
 
 ## Security
 
 - **HTTPS Only**: All endpoints use SSL/TLS encryption
 - **CORS Configuration**: Configured for GET/OPTIONS requests
 - **API Throttling**: Default stage rate and burst limits configured on API Gateway
-- **S3 Security**: Private bucket with SSE-S3 encryption, TLS 1.2 or newer, and IAM access limited to the random-verse function
 - **Lambda Security**: Minimal IAM permissions following least privilege principle
 
 ## Bible Data Sources
 
-Bible text files are stored as XML in `.infrastructure/lib/data/files/` and deployed to S3. A weekly GitHub Action (`.github/workflows/sync-bible-xml.yml`) checks upstream, verifies parsing with `mvn test`, and opens a pull request if any file changed.
+Public-domain Bible XML files live in `src/main/resources/bible/` and are bundled directly into the Lambda JAR. A weekly GitHub Action (`.github/workflows/sync-bible-xml.yml`) runs `scripts/sync_bible_xml.py`, verifies parsing with `mvn test`, and opens a pull request whenever upstream text updates; merging that PR automatically deploys the updated data.
 
-|          Translation           |       File        |                                                     Source                                                      |
-|--------------------------------|-------------------|-----------------------------------------------------------------------------------------------------------------|
-| CSB (Christian Standard Bible) | `csb/bible.xml`   | [Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format/blob/master/EnglishCSBBible.xml) |
-| Greek (Neophytos Vamvas 1770)  | `greek/bible.xml` | [Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format/blob/master/GreekBible.xml)      |
+|          Translation          |       File        |                                                   Source                                                   |       License       |
+|-------------------------------|-------------------|------------------------------------------------------------------------------------------------------------|---------------------|
+| BSB (Berean Standard Bible)   | `bsb/bible.xml`   | [eBible.org `engbsb_usfx.zip`](https://ebible.org/Scriptures/engbsb_usfx.zip)                              | Public Domain (CC0) |
+| Greek (Neophytos Vamvas 1770) | `greek/bible.xml` | [Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format/blob/master/GreekBible.xml) | Public Domain       |
 
 ## License
 

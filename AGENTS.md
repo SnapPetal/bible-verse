@@ -25,21 +25,21 @@ This file provides guidance to coding agents working with code in this repositor
 
 ## Architecture
 
-Serverless REST API returning random Bible verses in CSB (English) and Greek translations.
+Serverless REST API returning random Bible verses in BSB (English, CC0 Public Domain) and Greek (Neophytos Vamvas, Public Domain) translations.
 
 **Request flow:** API Gateway v2 → Lambda (Spring Cloud Function adapter) → `RandomBibleVerseHandler` → pre-indexed in-memory verse data
 
 **Key design decisions:**
-- Bible XML files (CSB + Greek) are stored in S3, stream-parsed with StAX once at Lambda init, and pre-indexed into a flat immutable `List<IndexedVerse>` for O(1) random access. `FileService` closes the S3 client immediately after startup indexing so no idle client is kept in the SnapStart snapshot.
+- Bible XML files (BSB + Greek) live in `src/main/resources/bible/`, are bundled into the Lambda JAR, stream-parsed with StAX once at Lambda init, and pre-indexed into a flat immutable `List<IndexedVerse>` for O(1) random access with zero runtime S3 calls.
 - SnapStart is enabled on both Lambdas with a published version + `live` alias. The API Gateway routes explicit `GET /` and `GET /about` paths to the aliases, not `$LATEST`.
 - Two Lambdas share the shaded JAR. Each sets `SPRING_CLOUD_FUNCTION_DEFINITION` to one function: `randomBibleVerseHandler` (`GET /`) and `aboutHandler` (`GET /about`). The about function does not load the Bible XML.
 - The Java app must be built (`mvn clean verify`) before `cdk deploy` since CDK references the JAR directly.
 
-**Data files:** `.infrastructure/lib/data/files/{csb,greek}/bible.xml` — deployed to S3 via `BucketDeployment`.
+**Data files:** `src/main/resources/bible/{bsb,greek}/bible.xml` — synced weekly from eBible.org (BSB USFX) and Beblia (Greek Vamvas) via `scripts/sync_bible_xml.py` and `.github/workflows/sync-bible-xml.yml`.
 
 ## CI/CD
 
-Application deployments run via `.github/workflows/java-release.yml` on pushes to `main` (touching Java/deploy files) or manual `workflow_dispatch`, serialized one at a time (`concurrency.cancel-in-progress: false`). It builds the JAR with `mvn clean verify`, uploads it to S3 with `scripts/deploy.py publish`, and updates both Lambda functions, published versions, and `live` aliases in one CloudFormation change set with `scripts/deploy.py deploy` through the dedicated Bible roles. The GitHub deploy role `GitHubActionsBibleVerseProdDeploy` lives in home-web's github-deploy-access app (CloudFormation stack `bible-verse-entry-stack`); this repo must not recreate it.
+Application deployments run via `.github/workflows/java-release.yml` on pushes to `main` (touching Java/data/deploy files) or manual `workflow_dispatch`, serialized one at a time (`concurrency.cancel-in-progress: false`). It builds the JAR with `mvn clean verify`, uploads it to S3 with `scripts/deploy.py publish`, and updates both Lambda functions, published versions, and `live` aliases in one CloudFormation change set with `scripts/deploy.py deploy` through the dedicated Bible roles. The GitHub deploy role `GitHubActionsBibleVerseProdDeploy` lives in home-web's github-deploy-access app (CloudFormation stack `bible-verse-entry-stack`); this repo must not recreate it.
 
 ## Code Formatting
 

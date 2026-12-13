@@ -20,7 +20,6 @@ class AboutOnlyContextTests {
     @Test
     void aboutFunctionDoesNotLoadBibleData() {
         assertFalse(context.containsBean("randomBibleVerseHandler"));
-        assertFalse(context.containsBean("fileService"));
         assertEquals("healthy", aboutHandler.get().status());
         assertEquals("2.0.0", aboutHandler.get().version());
     }

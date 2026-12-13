@@ -22,29 +22,18 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Fetch upstream Bible XML files
+      - name: Fetch and normalize upstream Bible XML files
         id: fetch
         run: |
           set -euo pipefail
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
+          python3 scripts/sync_bible_xml.py
 
-          curl -fsSL \
-            "https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/master/EnglishCSBBible.xml" \
-            -o "$tmp/csb.xml"
-          curl -fsSL \
-            "https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/master/GreekBible.xml" \
-            -o "$tmp/greek.xml"
-
-          mv "$tmp/csb.xml" .infrastructure/lib/data/files/csb/bible.xml
-          mv "$tmp/greek.xml" .infrastructure/lib/data/files/greek/bible.xml
-
-          if git diff --quiet -- .infrastructure/lib/data/files/; then
+          if git diff --quiet -- src/main/resources/bible/; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Bible XML files are already up to date."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            git diff --stat -- .infrastructure/lib/data/files/
+            git diff --stat -- src/main/resources/bible/
           fi
 
       - name: Install toolchain
@@ -75,7 +64,8 @@ jobs:
           commit-message: 'chore(data): sync Bible XML files from upstream'
           title: 'chore(data): sync Bible XML files from upstream'
           body: |
-            Automated weekly sync of Bible XML files from [Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format).
+            Automated weekly sync of Bible XML files:
+            - **BSB (English)**: [eBible.org `engbsb_usfx.zip`](https://ebible.org/Scriptures/engbsb_usfx.zip) (CC0 Public Domain)
+            - **Greek (Vamvas)**: [Beblia/Holy-Bible-XML-Format `GreekBible.xml`](https://github.com/Beblia/Holy-Bible-XML-Format/blob/master/GreekBible.xml) (Public Domain)
 
-            - Verified parsing and verse integrity with `mvn test`.
-            - After merging, deploy the updated S3 data files with `cd .infrastructure && pnpm cdk deploy`.
+            Verified parsing and verse integrity with `mvn test`. Merging to `main` deploys the updated Bible data automatically.

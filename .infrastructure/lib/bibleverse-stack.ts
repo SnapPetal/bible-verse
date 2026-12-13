@@ -100,7 +100,7 @@ export class BibleVerseStack extends Stack {
     });
 
     const deployment = new s3deploy.BucketDeployment(this, 'DeployBibleVerse', {
-      sources: [s3deploy.Source.asset(path.join(import.meta.dirname, 'data', 'files'))],
+      sources: [s3deploy.Source.asset(path.join(import.meta.dirname, '..', '..', 'src', 'main', 'resources', 'bible'))],
       destinationBucket: bucket,
     });
 
