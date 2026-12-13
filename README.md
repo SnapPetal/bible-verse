@@ -222,7 +222,7 @@ Both handlers return Java records. Spring Cloud Function serializes them to JSON
 
 ## Bible Data Sources
 
-Bible text files are stored as XML in `.infrastructure/lib/data/files/` and deployed to S3.
+Bible text files are stored as XML in `.infrastructure/lib/data/files/` and deployed to S3. A weekly GitHub Action (`.github/workflows/sync-bible-xml.yml`) checks upstream, verifies parsing with `mvn test`, and opens a pull request if any file changed.
 
 |          Translation           |       File        |                                                     Source                                                      |
 |--------------------------------|-------------------|-----------------------------------------------------------------------------------------------------------------|

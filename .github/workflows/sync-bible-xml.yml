@@ -1,0 +1,81 @@
+name: Sync Bible XML
+
+on:
+  schedule:
+    # Weekly on Monday (aligned with Dependabot schedule, off the top of the hour)
+    - cron: '17 10 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-bible-xml
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Fetch upstream Bible XML files
+        id: fetch
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
+          curl -fsSL \
+            "https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/master/EnglishCSBBible.xml" \
+            -o "$tmp/csb.xml"
+          curl -fsSL \
+            "https://raw.githubusercontent.com/Beblia/Holy-Bible-XML-Format/master/GreekBible.xml" \
+            -o "$tmp/greek.xml"
+
+          mv "$tmp/csb.xml" .infrastructure/lib/data/files/csb/bible.xml
+          mv "$tmp/greek.xml" .infrastructure/lib/data/files/greek/bible.xml
+
+          if git diff --quiet -- .infrastructure/lib/data/files/; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Bible XML files are already up to date."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --stat -- .infrastructure/lib/data/files/
+          fi
+
+      - name: Install toolchain
+        if: steps.fetch.outputs.changed == 'true'
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        with:
+          cache: true
+
+      - name: Cache Maven repository
+        if: steps.fetch.outputs.changed == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+
+      - name: Verify XML parsing and verse integrity
+        if: steps.fetch.outputs.changed == 'true'
+        run: mvn --batch-mode --no-transfer-progress test
+
+      - name: Open pull request
+        if: steps.fetch.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: chore/sync-bible-xml
+          delete-branch: true
+          commit-message: 'chore(data): sync Bible XML files from upstream'
+          title: 'chore(data): sync Bible XML files from upstream'
+          body: |
+            Automated weekly sync of Bible XML files from [Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format).
+
+            - Verified parsing and verse integrity with `mvn test`.
+            - After merging, deploy the updated S3 data files with `cd .infrastructure && pnpm cdk deploy`.
